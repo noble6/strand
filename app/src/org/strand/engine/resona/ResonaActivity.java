@@ -20,7 +20,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Switch;
+import org.strand.engine.M3Switch;
 import android.widget.TextView;
 
 import org.strand.engine.R;
@@ -99,7 +99,7 @@ public class ResonaActivity extends Activity implements ResonaController.Listene
     private ResonaController mCtl;
     private MorphButton mPower;
     private LinearLayout mMainSwitch;
-    private Switch mMainToggle;
+    private M3Switch mMainToggle;
     private TextView mMainLabel;
     private SpectrumView mSpectrum;
     private EqCurveView mEq;
@@ -227,7 +227,7 @@ public class ResonaActivity extends Activity implements ResonaController.Listene
         mMainLabel.setTypeface(Typeface.create(Typeface.DEFAULT, 500, false));
         mMainSwitch.addView(mMainLabel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        mMainToggle = new Switch(this);
+        mMainToggle = new M3Switch(this);
         mMainToggle.setClickable(false);
         mMainToggle.setFocusable(false);
         mMainSwitch.addView(mMainToggle);
@@ -444,7 +444,7 @@ public class ResonaActivity extends Activity implements ResonaController.Listene
         texts.addView(text(title, 16, R.color.text));
         texts.addView(text(desc, 13, R.color.text_dim));
         r.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Switch sw = new Switch(this);
+        M3Switch sw = new M3Switch(this);
         sw.setChecked(on);
         sw.setOnCheckedChangeListener(l);
         r.addView(sw);
@@ -501,7 +501,7 @@ public class ResonaActivity extends Activity implements ResonaController.Listene
         texts.addView(t);
         texts.addView(text(fx.desc, 13, R.color.text_dim));
         head.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Switch sw = new Switch(this);
+        M3Switch sw = new M3Switch(this);
         boolean on = mCtl.get(fx.onKey) > 0.5f;
         sw.setChecked(on);
         sw.setOnCheckedChangeListener((b, v) -> {

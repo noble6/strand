@@ -12,7 +12,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -122,7 +121,7 @@ public class HealthActivity extends Activity {
 
         col.addView(Ui.section(this, getString(R.string.health_automatic)));
         Ui.Group autoGroup = new Ui.Group(this);
-        Switch sw = new Switch(this);
+        M3Switch sw = new M3Switch(this);
         sw.setChecked(MaintenanceJobService.prefs(this)
                 .getBoolean(MaintenanceJobService.PREF_AUTO, true));
         sw.setOnCheckedChangeListener((b, on) -> {

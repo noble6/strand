@@ -87,7 +87,8 @@ public final class Theme {
             // Wallpaper colors come from resources; only pure black changes them
             if (dark && black) {
                 m.put(R.color.bg, Color.BLACK);
-                m.put(R.color.surface, hsl(0, 0, 0.07f));
+                m.put(R.color.surface, hsl(0, 0, 0.085f));
+                m.put(R.color.surface_container, hsl(0, 0, 0.05f));
             }
             return m.isEmpty() ? null : m;
         }
@@ -105,8 +106,10 @@ public final class Theme {
             m.put(R.color.tertiary_container, hsl(h3, 0.55f * s, 0.88f));
             m.put(R.color.on_tertiary_container, hsl(h3, 0.50f * s, 0.12f));
             m.put(R.color.warn, hsl(h3, 0.45f * s, 0.42f));
-            m.put(R.color.bg, hsl(h, 0.10f * s, 0.98f));
-            m.put(R.color.surface, hsl(h, 0.12f * s, 0.945f));
+            m.put(R.color.bg, hsl(h, 0.12f * s, 0.945f));
+            m.put(R.color.surface, hsl(h, 0.20f * s, 0.995f));
+            m.put(R.color.surface_container, hsl(h, 0.12f * s, 0.93f));
+            m.put(R.color.outline_variant, hsl(h, 0.08f * s, 0.80f));
             m.put(R.color.surface_high, hsl(h, 0.12f * s, 0.915f));
             m.put(R.color.surface_highest, hsl(h, 0.12f * s, 0.885f));
             m.put(R.color.text, hsl(h, 0.10f * s, 0.10f));
@@ -126,7 +129,9 @@ public final class Theme {
             m.put(R.color.on_tertiary_container, hsl(h3, 0.60f * s, 0.90f));
             m.put(R.color.warn, hsl(h3, 0.50f * s, 0.78f));
             m.put(R.color.bg, black ? Color.BLACK : hsl(h, 0.10f * s, 0.065f));
-            m.put(R.color.surface, black ? hsl(h, 0.08f * s, 0.075f) : hsl(h, 0.10f * s, 0.12f));
+            m.put(R.color.surface, black ? hsl(h, 0.08f * s, 0.085f) : hsl(h, 0.10f * s, 0.14f));
+            m.put(R.color.surface_container, black ? hsl(h, 0.08f * s, 0.06f) : hsl(h, 0.10f * s, 0.11f));
+            m.put(R.color.outline_variant, hsl(h, 0.06f * s, 0.30f));
             m.put(R.color.surface_high, hsl(h, 0.10f * s, 0.17f));
             m.put(R.color.surface_highest, hsl(h, 0.10f * s, 0.22f));
             m.put(R.color.text, hsl(h, 0.12f * s, 0.92f));

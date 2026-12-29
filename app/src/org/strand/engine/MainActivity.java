@@ -13,7 +13,6 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import org.strand.engine.resona.ResonaActivity;
@@ -32,6 +31,7 @@ public class MainActivity extends Activity {
         final LinearLayout view;
         final ShapeIcon icon;
         final TextView title, desc;
+        final Shape shape;
 
         Tile(Profiles.Profile p) {
             name = p.name;
@@ -43,14 +43,20 @@ public class MainActivity extends Activity {
             icon = new ShapeIcon(MainActivity.this, look[0], look[1], look[1] == 0 ? 0f : 0.09f);
             int s = Ui.dp(MainActivity.this, 56);
             view.addView(icon, new LinearLayout.LayoutParams(s, s));
-            title = Ui.text(MainActivity.this, p.label, 18, R.color.text, 500);
-            title.setPadding(0, Ui.dp(MainActivity.this, 14), 0, 0);
+            title = Ui.headline(MainActivity.this, p.label, 20, R.color.text);
+            title.setPadding(0, Ui.dp(MainActivity.this, 16), 0, 0);
             view.addView(title);
-            desc = Ui.text(MainActivity.this, Profiles.description(MainActivity.this, p.name), 13,
+            desc = Ui.text(MainActivity.this, Profiles.description(MainActivity.this, p.name), 14,
                     R.color.text_dim);
             desc.setPadding(0, Ui.dp(MainActivity.this, 4), 0, 0);
             desc.setMaxLines(3);
             view.addView(desc);
+            shape = new Shape(Theme.color(MainActivity.this, R.color.surface),
+                    Ui.dp(MainActivity.this, Ui.CORNER_XL))
+                    .pressed(Ui.dp(MainActivity.this, Ui.CORNER_M))
+                    .selected(Theme.color(MainActivity.this, R.color.primary_container),
+                            Ui.dp(MainActivity.this, Ui.CORNER_XXL + 8));
+            view.setBackground(Ui.ripple(MainActivity.this, shape));
             view.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                 select(name);
@@ -59,8 +65,8 @@ public class MainActivity extends Activity {
         }
 
         void setSelected(boolean on, boolean animate) {
-            view.setBackground(Ui.ripple(MainActivity.this, Ui.rounded(MainActivity.this,
-                    on ? R.color.primary_container : R.color.surface, 28)));
+            if (!animate) shape.settle(on);
+            view.setSelected(on);
             icon.setColors(Theme.color(MainActivity.this, on ? R.color.accent : R.color.secondary_container),
                     Theme.color(MainActivity.this, on ? R.color.on_accent : R.color.on_secondary_container));
             title.setTextColor(Theme.color(MainActivity.this, on ? R.color.on_primary_container : R.color.text));
@@ -166,7 +172,8 @@ public class MainActivity extends Activity {
         heroFrame.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
             public void getOutline(View v, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dp(MainActivity.this, 32));
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(),
+                        Ui.dp(MainActivity.this, Ui.CORNER_XXL));
             }
         });
         mColumn.addView(heroFrame);
@@ -208,7 +215,7 @@ public class MainActivity extends Activity {
         mColumn.addView(grid);
 
         Ui.Group game = new Ui.Group(this);
-        Switch gs = new Switch(this);
+        M3Switch gs = new M3Switch(this);
         gs.setChecked(!"0".equals(st.get("autogame")));
         gs.setOnCheckedChangeListener((b, on) ->
                 StrandClient.async("autogame " + (on ? "on" : "off"), null));
@@ -269,19 +276,17 @@ public class MainActivity extends Activity {
             final String name = Theme.NAMES[i];
             boolean on = name.equals(cur);
             android.widget.FrameLayout cell = new android.widget.FrameLayout(this);
-            View dot = new View(this);
-            GradientDrawable d = new GradientDrawable();
-            d.setShape(GradientDrawable.OVAL);
-            d.setColor(Theme.swatch(this, i));
-            if (on) d.setStroke(Ui.dp(this, 3), Theme.color(this, R.color.text));
-            dot.setBackground(d);
+            // Selected: a scalloped shape with a check; the rest plain circles
+            int sw = Theme.swatch(this, i);
+            ShapeIcon dot = new ShapeIcon(this, R.drawable.ic_check, on ? 9 : 0, on ? 0.07f : 0f);
+            dot.setColors(sw, on ? 0xffffffff : sw);
             dot.setContentDescription(name);
-            int s = Ui.dp(this, on ? 46 : 40);
+            int s = Ui.dp(this, on ? 52 : 42);
             android.widget.FrameLayout.LayoutParams dlp =
                     new android.widget.FrameLayout.LayoutParams(s, s, android.view.Gravity.CENTER);
             cell.addView(dot, dlp);
-            cell.setMinimumHeight(Ui.dp(this, 48));
-            rowView.addView(cell, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
+            cell.setMinimumHeight(Ui.dp(this, 56));
+            rowView.addView(cell, new LinearLayout.LayoutParams(0, Ui.dp(this, 56), 1));
             cell.setOnClickListener(v -> {
                 v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                 Theme.set(this, name, Theme.pureBlack(this));
@@ -294,7 +299,7 @@ public class MainActivity extends Activity {
         }
         box.addView(grid);
         g.addView(box);
-        Switch black = new Switch(this);
+        M3Switch black = new M3Switch(this);
         black.setChecked(Theme.pureBlack(this));
         black.setOnCheckedChangeListener((b, on) -> {
             Theme.set(this, Theme.current(this), on);
@@ -314,7 +319,7 @@ public class MainActivity extends Activity {
     private LinearLayout hero() {
         LinearLayout h = new LinearLayout(this);
         h.setOrientation(LinearLayout.VERTICAL);
-        h.setBackground(Ui.rounded(this, R.color.primary_container, 32));
+        h.setBackground(Ui.rounded(this, R.color.primary_container, Ui.CORNER_XXL));
         int p = Ui.dp(this, 24);
         h.setPadding(p, p, p, Ui.dp(this, 16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -326,7 +331,8 @@ public class MainActivity extends Activity {
                 R.color.on_primary_container, 500);
         label.setAlpha(0.75f);
         h.addView(label);
-        mHeroProfile = Ui.text(this, "", 34, R.color.on_primary_container, 500);
+        mHeroProfile = Ui.headline(this, "", 44, R.color.on_primary_container);
+        mHeroProfile.setPadding(0, Ui.dp(this, 6), 0, 0);
         h.addView(mHeroProfile);
         mHeroDetail = Ui.text(this, "", 14, R.color.on_primary_container);
         mHeroDetail.setAlpha(0.8f);
