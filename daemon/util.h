@@ -18,6 +18,7 @@ std::string realPath(const std::string& path);
 bool readFile(const std::string& path, std::string* out);
 // First line of a file, without the newline.
 bool readLine(const std::string& path, std::string* out);
+bool exists(const std::string& path);
 bool writeFile(const std::string& path, const std::string& value);
 // Our own files (journal, state): created if missing, unlike sysfs writes.
 bool writeOwnFile(const std::string& path, const std::string& value);

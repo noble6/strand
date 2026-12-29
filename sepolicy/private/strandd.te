@@ -25,7 +25,7 @@ allow strandd proc_random:file r_file_perms;
 
 # Memory pressure and stats
 allow strandd proc_pressure_mem:file rw_file_perms;
-allow strandd { proc_pressure_cpu proc_pressure_io proc_meminfo }:file r_file_perms;
+allow strandd { proc_pressure_cpu proc_pressure_io proc_meminfo proc_stat }:file r_file_perms;
 allow strandd sysfs_zram:dir search;
 allow strandd sysfs_zram:file r_file_perms;
 r_dir_file(strandd, sysfs_thermal)

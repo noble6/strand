@@ -381,25 +381,15 @@ public class MainActivity extends Activity {
                 applyStatus(status, true);
                 if (st == null || mCpu == null) return;
                 Map<String, String> m = st.map();
-                // Until strandd has two samples for the load, the clusters' average clock;
-                // the busiest one alone reads 100% whenever a core is boosted.
-                float cpu = 0;
-                int clusters = 0;
-                for (Map.Entry<String, String> e : m.entrySet()) {
-                    String k = e.getKey();
-                    if (k.startsWith("cpu_") && k.endsWith("_cur")) {
-                        long cur = parse(e.getValue());
-                        long max = parse(m.get(k.substring(0, k.length() - 4) + "_max"));
-                        if (max > 0) {
-                            cpu += cur / (float) max;
-                            clusters++;
-                        }
-                    }
-                }
-                if (clusters > 0) cpu /= clusters;
+                // Load over the last interval; none until strandd has two samples. Clock
+                // speeds are no stand-in: cores sit at full clock with most of them idle.
                 String load = m.get("cpu_load_pct");
-                if (load != null) cpu = parse(load) / 100f;
-                mCpu.set(cpu, Math.round(cpu * 100) + "%");
+                if (load != null) {
+                    long l = parse(load);
+                    mCpu.set(l / 100f, l + "%");
+                } else {
+                    mCpu.set(0, "-");
+                }
                 String busy = m.get("gpu_busy_pct");
                 if (busy != null) {
                     long g = parse(busy);

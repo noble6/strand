@@ -59,6 +59,10 @@ bool readFile(const std::string& path, std::string* out) {
     return n == 0;
 }
 
+bool exists(const std::string& path) {
+    return !path.empty() && access(realPath(path).c_str(), F_OK) == 0;
+}
+
 bool readLine(const std::string& path, std::string* out) {
     if (!readFile(path, out)) return false;
     size_t nl = out->find('\n');
