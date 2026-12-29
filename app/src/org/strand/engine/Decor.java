@@ -7,7 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.View;
-import android.view.animation.LinearInterpolator;
+import android.view.animation.DecelerateInterpolator;
 
 /**
  * Material 3 Expressive decoration: a few soft polar shapes (cookie, clover,
@@ -57,13 +57,15 @@ public final class Decor extends View {
         }, new int[] {(on & 0x00ffffff) | 0x12000000, (on & 0x00ffffff) | 0x0c000000});
     }
 
+    // The shapes turn into place once when they appear, then hold still: an endless
+    // turn redrew the screen at the full refresh rate for as long as it was open.
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        mAnim = ValueAnimator.ofFloat(0f, (float) (2 * Math.PI));
-        mAnim.setDuration(60000);
-        mAnim.setRepeatCount(ValueAnimator.INFINITE);
-        mAnim.setInterpolator(new LinearInterpolator());
+        mT = -0.6f;
+        mAnim = ValueAnimator.ofFloat(-0.6f, 0f);
+        mAnim.setDuration(1600);
+        mAnim.setInterpolator(new DecelerateInterpolator(2f));
         mAnim.addUpdateListener(a -> {
             mT = (float) a.getAnimatedValue();
             invalidate();
@@ -75,14 +77,6 @@ public final class Decor extends View {
     protected void onDetachedFromWindow() {
         if (mAnim != null) mAnim.cancel();
         super.onDetachedFromWindow();
-    }
-
-    @Override
-    protected void onVisibilityChanged(View v, int visibility) {
-        super.onVisibilityChanged(v, visibility);
-        if (mAnim == null) return;
-        if (visibility == VISIBLE && isShown()) mAnim.resume();
-        else mAnim.pause();
     }
 
     @Override

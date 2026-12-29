@@ -27,7 +27,8 @@ public final class RingGauge extends View {
     private final float mDp;
     private float mFraction, mPhase;
     private String mText = "-", mCaption;
-    private ValueAnimator mAnim, mTravel;
+    private ValueAnimator mAnim;
+    private float mTarget = -1f;
 
     public RingGauge(Context c, String caption, int arcColor, int trackColor, int textColor) {
         super(c);
@@ -53,44 +54,23 @@ public final class RingGauge extends View {
 
     /** fraction 0..1 of the ring, text shown in the middle. */
     public void set(float fraction, String text) {
-        mText = text;
         float to = Math.max(0f, Math.min(1f, fraction));
+        boolean textChanged = !text.equals(mText);
+        mText = text;
+        // The wave travels only while the value moves: an endless travel redrew the
+        // gauges at the full refresh rate for as long as the screen was open.
+        if (Math.abs(to - mTarget) < 0.005f) {
+            if (textChanged) invalidate();
+            return;
+        }
+        mTarget = to;
         if (mAnim != null) mAnim.cancel();
+        float phase0 = mPhase;
         mAnim = Motion.animate(mFraction, to, Motion.SPATIAL, a -> {
             mFraction = Math.max(0f, (float) a.getAnimatedValue());
+            mPhase = phase0 + (float) Math.PI * a.getAnimatedFraction();
             invalidate();
         });
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        mTravel = ValueAnimator.ofFloat(0f, (float) (2 * Math.PI));
-        mTravel.setDuration(2400);
-        mTravel.setRepeatCount(ValueAnimator.INFINITE);
-        mTravel.setInterpolator(new LinearInterpolator());
-        mTravel.addUpdateListener(a -> {
-            mPhase = (float) a.getAnimatedValue();
-            invalidate();
-        });
-        mTravel.start();
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        if (mTravel != null) mTravel.cancel();
-        super.onDetachedFromWindow();
-    }
-
-    @Override
-    protected void onVisibilityChanged(View v, int visibility) {
-        super.onVisibilityChanged(v, visibility);
-        if (mTravel == null) return;
-        if (visibility == VISIBLE && isShown()) {
-            if (!mTravel.isStarted()) mTravel.start();
-        } else {
-            mTravel.cancel();
-        }
     }
 
     @Override
