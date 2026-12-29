@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -18,11 +19,12 @@ struct Profile {
     std::string name;
     std::string label;
     std::vector<Action> actions;
+    std::string scene;  // thermal scene while this profile is on; "" = follow the app
 };
 
 struct Stat {
     std::string name;
-    std::string path;
+    std::string path;  // or zone:TYPE, the thermal zone of that type
     long div = 1;
 };
 
@@ -51,6 +53,16 @@ struct Config {
     std::string gpuBusyPath;   // a "NN %" or "NN" load file; empty = no GPU check
     int gpuBusyPct = 85;       // this load ...
     int gpuBusySec = 5;        // ... for this long counts as heavy
+
+    // [scenes]: the vendor thermal daemon's scene switch (Xiaomi
+    // thermal_message/sconfig). Scene names are Strand's (default, game,
+    // benchmark, video, camera, ...), values the vendor's.
+    std::string sceneNode;
+    std::map<std::string, std::string> scenes;
+
+    // [touch]: Xiaomi touch feature device (game mode, edge filter,
+    // panel orientation)
+    std::string touchDevice;
 
     // Later files add to (and override labels from) earlier ones.
     bool load(const std::vector<std::string>& files, std::string* err);

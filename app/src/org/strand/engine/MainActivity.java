@@ -207,6 +207,8 @@ public class MainActivity extends Activity {
         Ui.Group more = new Ui.Group(this);
         more.addView(link(R.drawable.ic_apps, R.string.apps_title, R.string.apps_summary,
                 AppProfilesActivity.class));
+        more.addView(link(R.drawable.ic_game, R.string.gaming_title, R.string.gaming_summary,
+                GamingActivity.class));
         more.addView(link(R.drawable.ic_health, R.string.health_title, R.string.health_summary,
                 HealthActivity.class));
         more.addView(link(R.drawable.ic_chart, R.string.nerd_title, R.string.nerd_summary,

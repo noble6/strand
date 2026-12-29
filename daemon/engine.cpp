@@ -6,6 +6,8 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sstream>
 #include <sys/statvfs.h>
 #include <unistd.h>
@@ -77,6 +79,55 @@ void psiStats(const std::string& name, std::ostringstream& out) {
     }
 }
 
+// Xiaomi touch feature device: ioctl number = command, buffer = {id, mode,
+// value, ...}. Host tests use a plain file and get "mode value" lines.
+enum { kTouchSet = 0, kTouchReset = 6 };
+enum { kTouchGameMode = 0, kTouchEdgeFilter = 7, kTouchOrientation = 8 };
+
+bool touchCmd(const std::string& dev, int cmd, int mode, int value) {
+    std::string path = realPath(dev);
+    struct stat st;
+    if (!stat(path.c_str(), &st) && S_ISREG(st.st_mode)) {
+        std::string line = std::to_string(cmd) + " " + std::to_string(mode) + " " +
+                           std::to_string(value) + "\n";
+        int fd = open(path.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC);
+        bool ok = fd >= 0 && write(fd, line.data(), line.size()) == (ssize_t)line.size();
+        if (fd >= 0) close(fd);
+        return ok;
+    }
+    int fd = open(path.c_str(), O_RDWR | O_CLOEXEC);
+    if (fd < 0) {
+        logw("touch %s: %s", dev.c_str(), strerror(errno));
+        return false;
+    }
+    int buf[256] = {0, mode, value};
+    int rc = ioctl(fd, _IO('T', cmd), buf);
+    close(fd);
+    if (rc < 0) logw("touch mode %d = %d: %s", mode, value, strerror(errno));
+    return rc >= 0;
+}
+
+// The temp file of the thermal zone with this type, looked up once
+std::string zonePath(const std::string& type) {
+    static std::map<std::string, std::string> cache;
+    auto it = cache.find(type);
+    if (it != cache.end()) return it->second;
+    std::string found;
+    if (DIR* d = opendir(realPath("/sys/class/thermal").c_str())) {
+        while (auto* e = readdir(d)) {
+            if (!startsWith(e->d_name, "thermal_zone")) continue;
+            std::string base = std::string("/sys/class/thermal/") + e->d_name, t;
+            if (readLine(base + "/type", &t) && trim(t) == type) {
+                found = base + "/temp";
+                break;
+            }
+        }
+        closedir(d);
+    }
+    cache[type] = found;
+    return found;
+}
+
 }  // namespace
 
 Engine::Engine(Config cfg) : cfg_(std::move(cfg)) {}
@@ -118,6 +169,9 @@ void Engine::loadState() {
         else if (w.size() == 2 && w[0] == "autogame") autoGame_ = w[1] == "1";
         else if (w.size() == 2 && w[0] == "game") games_.insert(w[1]);
         else if (w.size() == 3 && w[0] == "app" && cfg_.find(w[2])) appProfiles_[w[1]] = w[2];
+        else if (w.size() == 3 && w[0] == "scene") appScenes_[w[1]] = w[2];
+        else if (w.size() == 2 && w[0] == "touch") touchMode_ = w[1];
+        else if (w.size() == 2 && w[0] == "touch_edge") touchEdge_ = atoi(w[1].c_str());
     }
     logi("state: profile %s, %zu app profiles", userProfile_.c_str(), appProfiles_.size());
 }
@@ -127,6 +181,8 @@ void Engine::saveStateLocked() {
     for (auto& [pkg, prof] : appProfiles_) s += "app " + pkg + " " + prof + "\n";
     s += std::string("autogame ") + (autoGame_ ? "1" : "0") + "\n";
     for (auto& g : games_) s += "game " + g + "\n";
+    for (auto& [pkg, sc] : appScenes_) s += "scene " + pkg + " " + sc + "\n";
+    s += "touch " + touchMode_ + "\ntouch_edge " + std::to_string(touchEdge_) + "\n";
     // Write a new file and rename it, so a crash never leaves half a state
     std::string tmp = std::string(kState) + ".new";
     int fd = open(realPath(tmp).c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
@@ -155,6 +211,104 @@ std::string Engine::effectiveLocked() {
     if (it != appProfiles_.end() && cfg_.find(it->second)) return it->second;
     if (autoGame_ && games_.count(topApp_) && cfg_.find("gaming")) return "gaming";
     return userProfile_;
+}
+
+std::string Engine::sceneLocked() {
+    if (cfg_.sceneNode.empty()) return "";
+    std::string name;
+    const Profile* p = cfg_.find(effectiveLocked());
+    if (p && !p->scene.empty()) {
+        name = p->scene;
+    } else {
+        auto it = appScenes_.find(topApp_);
+        if (it != appScenes_.end()) name = it->second;
+        else if (games_.count(topApp_)) name = "game";
+    }
+    auto v = cfg_.scenes.find(name);
+    if (v == cfg_.scenes.end()) v = cfg_.scenes.find("default");
+    return v == cfg_.scenes.end() ? "" : v->second;
+}
+
+int Engine::touchGameLocked() {
+    if (cfg_.touchDevice.empty()) return -1;
+    if (touchMode_ == "all") return 1;
+    return touchMode_ == "games" && games_.count(topApp_) ? 1 : 0;
+}
+
+bool Engine::featuresPendingLocked() {
+    int game = touchGameLocked();
+    return sceneLocked() != sceneApplied_ ||
+           (game >= 0 && (game != touchGameApplied_ || rotation_ != rotationApplied_ ||
+                          (game == 1 && touchEdge_ != touchEdgeApplied_)));
+}
+
+// Scene and touch, on the apply thread with the lock held (dropped while writing)
+void Engine::applyFeatures(std::unique_lock<std::mutex>& lock) {
+    const std::string scene = sceneLocked();
+    const int game = touchGameLocked(), edge = touchEdge_, rot = rotation_;
+    const int prevGame = touchGameApplied_, prevEdge = touchEdgeApplied_,
+              prevRot = rotationApplied_;
+    const bool sceneChange = scene != sceneApplied_;
+    lock.unlock();
+    if (sceneChange && !scene.empty()) {
+        logi("thermal scene %s", scene.c_str());
+        writeFile(cfg_.sceneNode, scene);
+    }
+    if (game >= 0) {
+        const std::string& dev = cfg_.touchDevice;
+        // The panel orientation steers the edge filter (which edges a palm
+        // rests on); Android doesn't tell the touch controller itself.
+        if (rot != prevRot) touchCmd(dev, kTouchSet, kTouchOrientation, rot);
+        if (game != prevGame) {
+            logi("touch game mode %d", game);
+            touchCmd(dev, kTouchSet, kTouchGameMode, game);
+        }
+        if (game == 1 && edge >= 0 && (edge != prevEdge || game != prevGame))
+            touchCmd(dev, kTouchSet, kTouchEdgeFilter, edge);
+        if (game == 0 && prevGame == 1 && prevEdge >= 0)
+            touchCmd(dev, kTouchReset, kTouchEdgeFilter, 0);
+    }
+    lock.lock();
+    sceneApplied_ = scene;
+    if (game >= 0) {
+        touchGameApplied_ = game;
+        rotationApplied_ = rot;
+        touchEdgeApplied_ = game == 1 ? edge : -1;
+    }
+}
+
+void Engine::setAppScenes(const std::string& scene, const std::vector<std::string>& pkgs) {
+    std::lock_guard<std::mutex> lock(m_);
+    for (auto& p : pkgs) appScenes_[p] = scene;
+    saveStateLocked();
+    applyCv_.notify_all();
+}
+
+void Engine::clearAppScenes() {
+    std::lock_guard<std::mutex> lock(m_);
+    appScenes_.clear();
+    saveStateLocked();
+    applyCv_.notify_all();
+}
+
+void Engine::setTouchMode(const std::string& mode) {
+    std::lock_guard<std::mutex> lock(m_);
+    touchMode_ = mode;
+    saveStateLocked();
+    applyCv_.notify_all();
+}
+
+void Engine::setTouchEdge(int level) {
+    std::lock_guard<std::mutex> lock(m_);
+    touchEdge_ = level;
+    saveStateLocked();
+    applyCv_.notify_all();
+}
+
+void Engine::setRotation(int rotation) {
+    std::lock_guard<std::mutex> lock(m_);
+    rotation_ = rotation & 3;
+    applyCv_.notify_all();
 }
 
 bool Engine::quietLocked() {
@@ -211,12 +365,13 @@ void Engine::clearAppProfiles() {
 
 bool Engine::interesting(const std::string& pkg) {
     std::lock_guard<std::mutex> lock(m_);
-    return appProfiles_.count(pkg) || games_.count(pkg);
+    return appProfiles_.count(pkg) || games_.count(pkg) || appScenes_.count(pkg);
 }
 
 bool Engine::wantsTopApp() {
     std::lock_guard<std::mutex> lock(m_);
-    return !appProfiles_.empty() || !games_.empty();
+    return !appProfiles_.empty() || !games_.empty() || !appScenes_.empty() ||
+           !cfg_.sceneNode.empty() || !cfg_.touchDevice.empty();
 }
 
 void Engine::onTopApp(const std::string& pkg) {
@@ -299,7 +454,8 @@ void Engine::applyLoop() {
     for (;;) {
         applyCv_.wait(lock, [this] {
             return effectiveLocked() != appliedProfile_ || pressureWanted_ != pressureApplied_ ||
-                   (thermal_ >= cfg_.hotStatus) != hotApplied_ || kickPending_;
+                   (thermal_ >= cfg_.hotStatus) != hotApplied_ || kickPending_ ||
+                   featuresPendingLocked();
         });
         if (kickPending_) {
             kickPending_ = false;
@@ -307,6 +463,11 @@ void Engine::applyLoop() {
             for (auto& a : cfg_.pressure)
                 if (a.kind == Action::Kick) writeFile(a.args[0], a.args[1]);
             lock.lock();
+            continue;
+        }
+        if (effectiveLocked() == appliedProfile_ && pressureWanted_ == pressureApplied_ &&
+            (thermal_ >= cfg_.hotStatus) == hotApplied_) {
+            applyFeatures(lock);  // only the app in front changed
             continue;
         }
         const std::string want = effectiveLocked();
@@ -352,6 +513,7 @@ void Engine::applyLoop() {
         hotUndo_ = std::move(hUndo);
         hotApplied_ = wantHot;
         saveJournal();
+        applyFeatures(lock);
     }
 }
 
@@ -454,6 +616,13 @@ std::string Engine::status() {
       << "games " << games_.size() << "\n"
       << "thermal " << thermal_ << "\n"
       << "hot " << (hotApplied_ ? 1 : 0) << "\n"
+      << "game_in_front " << (games_.count(topApp_) ? 1 : 0) << "\n"
+      << "scenes_supported " << (cfg_.sceneNode.empty() ? 0 : 1) << "\n"
+      << "touch_supported " << (cfg_.touchDevice.empty() ? 0 : 1) << "\n"
+      << "scene " << (sceneApplied_.empty() ? "-" : sceneApplied_) << "\n"
+      << "touch_mode " << touchMode_ << "\n"
+      << "touch_game " << touchGameApplied_ << "\n"
+      << "touch_edge " << touchEdge_ << "\n"
       << "data_free_pct " << dataFreePct_ << "\n"
       << "low_storage " << (lowStorage_ ? 1 : 0) << "\n";
     return o.str();
@@ -525,13 +694,21 @@ std::string Engine::stats() {
         }
     }
     for (auto& s : cfg_.stats) {
-        std::string v;
-        if (!readLine(s.path, &v)) continue;
-        v = trim(v);
+        std::string path = s.path, v;
+        if (startsWith(path, "zone:")) {
+            path = zonePath(path.substr(5));
+            if (path.empty()) continue;
+        }
+        if (!readLine(path, &v)) continue;
+        // The first number on the line: "95 %", "fps: 59.9 duration:..."
+        size_t i = v.find_first_of("-0123456789");
+        if (i == std::string::npos) continue;
+        char* end = nullptr;
+        double n = strtod(v.c_str() + i, &end);
         if (s.div != 1) {
-            char* end = nullptr;
-            long long n = strtoll(v.c_str(), &end, 10);
-            if (end && end != v.c_str()) v = std::to_string(n / s.div);
+            v = std::to_string((long long)n / s.div);
+        } else {
+            v = v.substr(i, end - (v.c_str() + i));
         }
         o << s.name << " " << v << "\n";
     }

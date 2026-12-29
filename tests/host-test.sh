@@ -26,6 +26,9 @@ echo boot-1 >"$R/proc/sys/kernel/random/boot_id"
 echo 1 >"$R/props/sys.boot_completed"
 touch "$R/props/sys.strand.blur.lite" "$R/dev/cpuset/top-app/cgroup.procs"
 mkdir -p "$R/data"
+mkdir -p "$R/sys/class/thermal/thermal_message" "$R/sys/class/thermal/thermal_zone3"
+echo 0 >"$R/sys/class/thermal/thermal_message/sconfig"; : >"$R/dev/xiaomi-touch"
+echo cpu-0-0-0 >"$R/sys/class/thermal/thermal_zone3/type"; echo 41300 >"$R/sys/class/thermal/thermal_zone3/temp"
 
 # Fake `cmd`: settings in files, everything else logged
 mkdir -p "$T/settings"
@@ -149,6 +152,37 @@ ctl autogame on >/dev/null
 : >"$R/dev/cpuset/top-app/cgroup.procs"
 kill $RACER
 ctl games clear >/dev/null
+
+# Thermal scenes and touch game mode follow the app in front
+sc() { cat "$R/sys/class/thermal/thermal_message/sconfig"; }
+ctl profile balanced >/dev/null; ctl apps clear >/dev/null; sleep 1.2
+[ "$(sc)" = 0 ] || fail "default scene $(sc)"
+ctl profile performance >/dev/null; settle
+[ "$(sc)" = 10 ] || fail "profile scene $(sc)"
+ctl profile balanced >/dev/null; settle
+ctl scenes add video com.video >/dev/null; : >"$R/dev/xiaomi-touch"
+ctl scenes add 'bogus;x' com.a >/dev/null && fail "bad scene accepted"
+sleep 100 & VID=$!
+mkdir -p "$R/proc/$VID"; printf 'com.video\0' >"$R/proc/$VID/cmdline"
+echo $VID >"$R/dev/cpuset/top-app/cgroup.procs"; sleep 1.6
+[ "$(sc)" = 21 ] || { ctl status; fail "app scene $(sc)"; }
+grep -q '^0 0 1$' "$R/dev/xiaomi-touch" && fail "touch game mode outside a game"
+ctl games add com.racer >/dev/null; ctl touch edge 1 >/dev/null; ctl rotation 1 >/dev/null
+sleep 100 & RACER=$!
+mkdir -p "$R/proc/$RACER"; printf 'com.racer\0' >"$R/proc/$RACER/cmdline"
+echo $RACER >"$R/dev/cpuset/top-app/cgroup.procs"; sleep 1.6
+[ "$(sc)" = 9 ] || fail "game scene $(sc)"
+grep -q '^0 0 1$' "$R/dev/xiaomi-touch" || { cat "$R/dev/xiaomi-touch"; fail "touch game mode"; }
+grep -q '^0 7 1$' "$R/dev/xiaomi-touch" || fail "touch edge"
+grep -q '^0 8 1$' "$R/dev/xiaomi-touch" || fail "touch orientation"
+: >"$R/dev/cpuset/top-app/cgroup.procs"; sleep 1.6
+[ "$(sc)" = 0 ] || fail "scene back to default $(sc)"
+tail -2 "$R/dev/xiaomi-touch" | grep -q '^0 0 0$' || { cat "$R/dev/xiaomi-touch"; fail "touch game mode off"; }
+grep -q '^6 7 0$' "$R/dev/xiaomi-touch" || fail "edge filter reset"
+ctl touch bogus >/dev/null && fail "bad touch mode accepted"
+ctl touch off >/dev/null; ctl games clear >/dev/null; ctl scenes clear >/dev/null
+kill $VID $RACER
+ctl stats | grep -q '^cpu_temp 41300$' || { ctl stats | grep temp; fail "zone stat"; }
 
 # Hot device: hot overlay and quiet; back when it cools
 ctl thermal 3 >/dev/null; settle

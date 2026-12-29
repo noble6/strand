@@ -7,6 +7,8 @@
 
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
     <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REBOOT" />
     <uses-permission android:name="android.permission.BATTERY_STATS" />
@@ -37,6 +39,8 @@
         <activity android:name=".HealthActivity" android:exported="false" />
         <activity android:name=".NerdActivity" android:exported="false" />
         <activity android:name=".UpdateActivity" android:exported="false" />
+        <activity android:name=".GamingActivity" android:exported="false" />
+        <activity android:name=".SessionActivity" android:exported="false" />
         <service
             android:name=".ProfileTileService"
             android:exported="true"
@@ -48,7 +52,25 @@
             </intent-filter>
             <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
         </service>
-
-
+        <service
+            android:name=".OverlayTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_chart"
+            android:label="@string/tile_overlay"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".GameTouchTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_game"
+            android:label="@string/tile_touch"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

@@ -184,6 +184,40 @@ std::string handle(Engine& engine, const std::string& line) {
         return "ok\n";
     }
     if (c == "clearcache") return engine.queueClearCache() ? "ok queued\n" : "err busy\n";
+    if (c == "scenes") {
+        // scenes clear | scenes add SCENE PKG...
+        if (w.size() == 2 && w[1] == "clear") {
+            engine.clearAppScenes();
+            return "ok\n";
+        }
+        if (w.size() < 4 || w[1] != "add" || !validName(w[2]))
+            return "err usage: scenes clear | scenes add SCENE PKG...\n";
+        std::vector<std::string> pkgs;
+        for (size_t i = 3; i < w.size(); i++) {
+            if (!validName(w[i])) return "err bad package " + w[i] + "\n";
+            pkgs.push_back(w[i]);
+        }
+        engine.setAppScenes(w[2], pkgs);
+        return "ok\n";
+    }
+    if (c == "touch") {
+        // touch games|all|off | touch edge -1..3
+        if (w.size() == 2 && (w[1] == "games" || w[1] == "all" || w[1] == "off")) {
+            engine.setTouchMode(w[1]);
+            return "ok\n";
+        }
+        if (w.size() == 3 && w[1] == "edge" && (w[2] == "-1" || (w[2].size() == 1 && w[2][0] >= '0' && w[2][0] <= '3'))) {
+            engine.setTouchEdge(atoi(w[2].c_str()));
+            return "ok\n";
+        }
+        return "err usage: touch games|all|off | touch edge -1..3\n";
+    }
+    if (c == "rotation") {
+        if (w.size() != 2 || w[1].size() != 1 || w[1][0] < '0' || w[1][0] > '3')
+            return "err usage: rotation 0..3\n";
+        engine.setRotation(w[1][0] - '0');
+        return "ok\n";
+    }
     if (c == "optimize") return engine.queueOptimize() ? "ok queued\n" : "err busy\n";
     return "err unknown command\n";
 }

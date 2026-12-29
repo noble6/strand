@@ -43,6 +43,15 @@ class Engine {
     void setGames(const std::vector<std::string>& pkgs, bool add);
     void setAutoGame(bool on);
     bool quiet();
+    // Thermal scenes: the app sorts apps into categories (video, camera,
+    // navigation, ...); the one in front picks the vendor thermal scene.
+    void setAppScenes(const std::string& scene, const std::vector<std::string>& pkgs);
+    void clearAppScenes();
+    // Touch game mode: "games" (a game in front), "all" or "off"; the edge
+    // filter level while it is on (-1 = the driver's); display rotation.
+    void setTouchMode(const std::string& mode);
+    void setTouchEdge(int level);
+    void setRotation(int rotation);
 
     const Config& config() const { return cfg_; }
     std::string userProfile();
@@ -60,6 +69,10 @@ class Engine {
     void runJob(const Job& job);
     bool waitWhileQuiet();  // maintenance pauses while quiet; false if stopped
     bool quietLocked();
+    std::string sceneLocked();  // scene value wanted now, "" = none
+    int touchGameLocked();      // 1 on, 0 off, -1 no touch device
+    bool featuresPendingLocked();
+    void applyFeatures(std::unique_lock<std::mutex>& lock);
     void saveJournal();
     void loadState();
     void saveStateLocked();
@@ -80,6 +93,13 @@ class Engine {
     uint64_t cpuPrevBusy_ = 0, cpuPrevTotal_ = 0;
     std::set<std::string> games_;
     bool autoGame_ = true;
+    std::map<std::string, std::string> appScenes_;
+    std::string touchMode_ = "games";
+    int touchEdge_ = -1;
+    int rotation_ = 0;
+    // As written to the hardware (apply thread)
+    std::string sceneApplied_;
+    int touchGameApplied_ = -1, touchEdgeApplied_ = -1, rotationApplied_ = -1;
     int64_t gpuBusySinceMs_ = 0;
     bool gpuHeavy_ = false;
     bool stopMaint_ = false;

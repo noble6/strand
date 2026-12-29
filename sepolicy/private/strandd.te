@@ -29,6 +29,8 @@ allow strandd { proc_pressure_cpu proc_pressure_io proc_meminfo }:file r_file_pe
 allow strandd sysfs_zram:dir search;
 allow strandd sysfs_zram:file r_file_perms;
 r_dir_file(strandd, sysfs_thermal)
+# Thermal scenes: Xiaomi's thermal_message/sconfig is a thermal class node
+allow strandd sysfs_thermal:file w_file_perms;
 
 # Foreground app for per-app profiles: the cmdline of each top-app
 # process. App processes carry MLS categories, so reading them also needs

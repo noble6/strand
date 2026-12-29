@@ -23,6 +23,7 @@ public class HealthActivity extends Activity {
     private TextView mStorage, mBattery, mBatteryTemp;
     private RingGauge mStorageRing, mBatteryRing;
     private TextView mOptStatus, mStorageStatus, mCacheStatus;
+    private TextView mVoltage, mUptime, mDeepSleep, mZram;
     private boolean mResumed;
 
     private final Runnable mPoll = new Runnable() {
@@ -73,6 +74,21 @@ public class HealthActivity extends Activity {
         mBatteryTemp.setAlpha(0.8f);
         hero.addView(mBatteryTemp);
         col.addView(hero);
+
+        col.addView(Ui.section(this, getString(R.string.health_system)));
+        Ui.Group sys = new Ui.Group(this);
+        mVoltage = value();
+        mUptime = value();
+        mDeepSleep = value();
+        mZram = value();
+        sys.addView(Ui.row(this, 0, getString(R.string.health_voltage), null, mVoltage, null));
+        sys.addView(Ui.row(this, 0, getString(R.string.health_uptime), null, mUptime, null));
+        sys.addView(Ui.row(this, 0, getString(R.string.health_deep_sleep),
+                getString(R.string.health_deep_sleep_desc), mDeepSleep, null));
+        sys.addView(Ui.row(this, 0, getString(R.string.health_zram), null, mZram, null));
+        sys.addView(Ui.row(this, 0, getString(R.string.health_kernel),
+                System.getProperty("os.version", "?"), null, null));
+        col.addView(sys);
 
         col.addView(Ui.section(this, getString(R.string.health_maintenance)));
         TextView note = Ui.text(this, getString(R.string.health_android_note), 14, R.color.text_dim);
@@ -131,6 +147,28 @@ public class HealthActivity extends Activity {
             runOnUiThread(() -> mStorageStatus.setText(done ? R.string.health_storage_maint_started
                     : R.string.health_failed));
         }).start();
+    }
+
+    private TextView value() {
+        return Ui.text(this, "--", 16, R.color.accent, 500);
+    }
+
+    /** Uptime, the share of it spent in deep sleep, and zram compression. */
+    private void showSystem(Map<String, String> stats) {
+        long up = android.os.SystemClock.elapsedRealtime();
+        long awake = android.os.SystemClock.uptimeMillis();
+        mUptime.setText(android.text.format.DateUtils.formatElapsedTime(up / 1000));
+        if (up > 0) mDeepSleep.setText(Math.round(100.0 * (up - awake) / up) + "%");
+        if (stats != null) {
+            long orig = MainActivity.parse(stats.get("zram_orig"));
+            long compr = MainActivity.parse(stats.get("zram_compr"));
+            if (orig > 0 && compr > 0) {
+                mZram.setText(getString(R.string.health_zram_value, Ui.bytes(orig),
+                        (double) orig / compr));
+            } else if (orig == 0) {
+                mZram.setText(R.string.health_zram_empty);
+            }
+        }
     }
 
     /** Maintenance card: icon badge and title on one line, the explanation below. */
@@ -204,6 +242,7 @@ public class HealthActivity extends Activity {
                     mStorageRing.set(used, Math.round(used * 100) + "%");
                 }
                 showBattery();
+                showSystem(st != null && st.ok ? st.map() : null);
                 if (status != null) showJobs(status.map());
             });
         }).start();
@@ -241,6 +280,8 @@ public class HealthActivity extends Activity {
         }
         int temp = b == null ? Integer.MIN_VALUE
                 : b.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+        int mv = b == null ? -1 : b.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, -1);
+        if (mv > 0) mVoltage.setText(String.format(Locale.getDefault(), "%.2f V", mv / 1000.0));
         if (temp != Integer.MIN_VALUE) {
             mBatteryTemp.setText(getString(R.string.health_battery_temp, temp / 10.0));
         }

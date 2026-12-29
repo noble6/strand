@@ -80,12 +80,12 @@ bool Config::load(const std::vector<std::string>& files, std::string* err) {
                     for (auto& p : profiles)
                         if (p.name == w[1]) profile = &p;
                     if (!profile) {
-                        profiles.push_back({w[1], w[1], {}});
+                        profiles.push_back({w[1], w[1], {}, ""});
                         profile = &profiles.back();
                     }
                 } else if (section != "memory" && section != "pressure" && section != "stats" &&
-                           section != "base" && section != "hot" &&
-                           section != "trim" && section != "adaptive") {
+                           section != "base" && section != "hot" && section != "trim" &&
+                           section != "adaptive" && section != "scenes" && section != "touch") {
                     return fail("unknown section " + section);
                 }
                 continue;
@@ -117,6 +117,22 @@ bool Config::load(const std::vector<std::string>& files, std::string* err) {
                 continue;
             }
             auto w = split(line);
+            if (section == "profile" && w[0] == "scene") {
+                if (w.size() != 2) return fail("scene NAME");
+                profile->scene = w[1];
+                continue;
+            }
+            if (section == "scenes") {
+                if (w[0] == "node" && w.size() == 2) sceneNode = w[1];
+                else if (w[0] == "scene" && w.size() == 3) scenes[w[1]] = w[2];
+                else return fail("node PATH | scene NAME VALUE");
+                continue;
+            }
+            if (section == "touch") {
+                if (w[0] == "device" && w.size() == 2) touchDevice = w[1];
+                else return fail("device PATH");
+                continue;
+            }
             if (section == "profile" || section == "pressure" || section == "base" ||
                 section == "hot") {
                 Action a;
@@ -137,7 +153,7 @@ bool Config::load(const std::vector<std::string>& files, std::string* err) {
             }
         }
     }
-    if (!find("balanced")) profiles.insert(profiles.begin(), {"balanced", "Balanced", {}});
+    if (!find("balanced")) profiles.insert(profiles.begin(), {"balanced", "Balanced", {}, ""});
     return true;
 }
 

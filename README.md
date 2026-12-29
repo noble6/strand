@@ -7,7 +7,7 @@ faster SurfaceFlinger blur.
 | --- | --- |
 | `daemon/` | `strandd` (root, own SELinux domain) and `strandctl` |
 | `apex/` | `org.strand.core`: the daemon and profiles as an updatable APEX |
-| `app/` | Strand app: profiles, per-app profiles, system health, nerd mode, QS tile |
+| `app/` | Strand app: profiles, per-app profiles, gaming tools, system health, nerd mode, QS tiles |
 | `config/` | generic profiles, `/system_ext/etc/strand/strand.conf` |
 | `sepolicy/` | system_ext policy for strandd |
 | `patches/` | patches for other repos (frameworks/native: Strand blur) |
@@ -66,6 +66,26 @@ Other behaviour:
   apply (lighter blur) until it cools.
 - Under `low_storage_pct` free space the app warns.
 
+### Gaming tools
+
+- Thermal scenes (`[scenes]`): the app sorts installed apps by kind (game,
+  video, camera, navigation, browser, call, streaming) from Android's app
+  category and the intents they handle; strandd writes the scene of the app
+  in front to the vendor thermal daemon's switch (Xiaomi
+  `thermal_message/sconfig`), as the stock ROM does. A profile can pin its
+  own scene (`scene benchmark`).
+- Game touch (`[touch]`): the Xiaomi touch feature device's game mode while a
+  game is in front (or always, or never), an edge rejection level for it,
+  and the display rotation so the controller knows which edges are which.
+- Performance overlay: FPS, CPU, GPU, temperatures and memory over any app,
+  from strandd's stats; in games, always, or from its quick settings tile.
+- Game sessions: frame rate and temperatures for every game played a
+  minute or more, with average and 1% low FPS; the last 20 are kept.
+
+Left out on purpose: CPU and GPU limits (the power HAL owns them), kernel
+tuning (init and vold set it) and charge limits (Lineage Health's charging
+control owns the charger nodes).
+
 ### Config
 
 `strand.conf` then `device.conf`; a later file adds lines to the same
@@ -96,6 +116,8 @@ Init socket `/dev/socket/strandd`, one command per line. The reply is
 | `version` | daemon protocol version |
 | `clearcache` | `pm trim-caches` for every app |
 | `optimize` | ART's background dexopt job (`pm bg-dexopt-job`) |
+| `scenes clear`, `scenes add SCENE PKG...` | app kinds for thermal scenes |
+| `touch games\|all\|off`, `touch edge -1..3`, `rotation 0..3` | game touch |
 
     adb shell /apex/org.strand.core/bin/strandctl status
 
