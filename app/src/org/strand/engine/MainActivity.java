@@ -105,7 +105,6 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         mColumn = Ui.page(this, getString(R.string.app_name), getString(R.string.tagline));
         mSubtitle = (TextView) mColumn.getTag();
-        MaintenanceJobService.ensureScheduled(this);
     }
 
     @Override

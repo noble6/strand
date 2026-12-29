@@ -3,13 +3,10 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <climits>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
-#include <linux/fs.h>
 #include <sstream>
-#include <sys/ioctl.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
@@ -164,11 +161,6 @@ bool Engine::quietLocked() {
     return games_.count(topApp_) > 0 || gpuHeavy_ || thermal_ >= cfg_.hotStatus;
 }
 
-void Engine::setOnBattery(bool on) {
-    std::lock_guard<std::mutex> lock(m_);
-    batteryReported_ = on;
-}
-
 void Engine::setThermal(int status) {
     std::lock_guard<std::mutex> lock(m_);
     thermal_ = status;
@@ -261,35 +253,7 @@ void Engine::tick() {
         std::string v;
         if (readLine(cfg_.gpuBusyPath, &v)) gpu = atoi(trim(v).c_str());
     }
-    // Battery saver can't turn on while charging: when the device goes on
-    // battery with a profile that wants it, ask again. The app reports the
-    // plug state; platform domains may not read battery sysfs.
-    {
-        bool onBattery, wantSaver = false;
-        {
-            std::lock_guard<std::mutex> lock(m_);
-            onBattery = batteryReported_;
-            if (onBattery && !onBattery_) {
-                for (auto& ap : profileUndo_)
-                    if (ap.action.kind == Action::PowerSave && ap.action.args[0] == "on")
-                        wantSaver = true;
-                if (!wantSaver) {
-                    const Profile* p = cfg_.find(appliedProfile_);
-                    if (p)
-                        for (auto& a : p->actions)
-                            if (a.kind == Action::PowerSave && a.args[0] == "on") wantSaver = true;
-                }
-            }
-        }
-        if (onBattery && !onBattery_ && wantSaver) {
-            logi("on battery: battery saver again");
-            cmd({"power", "set-mode", "1"});
-        }
-        onBattery_ = onBattery;
-    }
-
     // Free space on /data, every 10 minutes
-    bool clearCaches = false;
     {
         std::lock_guard<std::mutex> lock(m_);
         int64_t now = nowMs();
@@ -299,21 +263,9 @@ void Engine::tick() {
             if (!statvfs(realPath("/data").c_str(), &st) && st.f_blocks) {
                 dataFreePct_ = (int)(100.0 * st.f_bavail / st.f_blocks);
                 lowStorage_ = dataFreePct_ < cfg_.lowStoragePct;
-                // Nearly full flash is slow flash: give back the app caches,
-                // at most once a day and never during a game
-                if (lowStorage_ && !quietLocked() &&
-                    (!lastAutoClearMs_ || now - lastAutoClearMs_ >= 86400000LL)) {
-                    lastAutoClearMs_ = now;
-                    clearCaches = true;
-                }
             }
         }
     }
-    if (clearCaches) {
-        logi("low storage (%d%% free): clearing app caches", dataFreePct_);
-        queueClearCache();
-    }
-
     std::lock_guard<std::mutex> lock(m_);
     if (gpu >= 0) {
         int64_t now = nowMs();
@@ -412,8 +364,6 @@ bool Engine::queue(Job job) {
     return true;
 }
 
-bool Engine::queueTrim() { return queue({Job::Trim, "", {}}); }
-bool Engine::queueGc() { return queue({Job::Gc, "", {}}); }
 
 void Engine::stopMaintenance() {
     std::lock_guard<std::mutex> lock(m_);
@@ -432,10 +382,8 @@ bool Engine::waitWhileQuiet() {
         sleep(5);
     }
 }
-bool Engine::queueClearCache() { return queue({Job::ClearCache, "", {}}); }
-bool Engine::queueDexopt(const std::string& filter, const std::vector<std::string>& pkgs) {
-    return queue({Job::Dexopt, filter, pkgs});
-}
+bool Engine::queueClearCache() { return queue({Job::ClearCache}); }
+bool Engine::queueOptimize() { return queue({Job::Optimize}); }
 
 void Engine::maintLoop() {
     std::unique_lock<std::mutex> lock(m_);
@@ -462,23 +410,6 @@ void Engine::runJob(const Job& job) {
     };
 
     switch (job.kind) {
-        case Job::Trim: {
-            state("trim");
-            unsigned long long total = 0;
-            std::string errs;
-            for (auto& path : cfg_.trimPaths) {
-                int fd = open(realPath(path).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-                struct fstrim_range range = {0, ULLONG_MAX, 0};
-                if (fd < 0 || ioctl(fd, FITRIM, &range)) {
-                    errs += " " + path + ":" + strerror(errno);
-                } else {
-                    total += range.len;
-                }
-                if (fd >= 0) close(fd);
-            }
-            done(&lastTrim_, "trimmed " + std::to_string(total) + errs);
-            break;
-        }
         case Job::ClearCache: {
             state("clearcache");
             std::string before = freeBytes("/data");
@@ -488,103 +419,16 @@ void Engine::runJob(const Job& job) {
                                            freeBytes("/data"));
             break;
         }
-        case Job::Gc:
-            runGc();
-            break;
-        case Job::Dexopt: {
-            int ok = 0, n = 0;
-            for (auto& pkg : job.pkgs) {
-                if (!waitWhileQuiet()) break;
-                n++;
-                state("dexopt " + std::to_string(n) + "/" + std::to_string(job.pkgs.size()) +
-                      " " + pkg);
-                std::string out;
-                int rc = cmd({"package", "compile", "-m", job.filter, "-f", pkg}, &out, 600);
-                if (rc == 0) ok++;
-                else logw("compile %s: %d %s", pkg.c_str(), rc, out.c_str());
-            }
-            // Drop compiled code left behind by uninstalled and updated
-            // apps: months of updates otherwise pile up in /data/app and
-            // /data/dalvik-cache.
-            std::string freed;
-            if (waitWhileQuiet()) {
-                state("art cleanup");
-                std::string out;
-                if (cmd({"package", "art", "cleanup"}, &out, 300) == 0)
-                    freed = ", cleanup: " + trim(out);
-            }
-            done(&lastDexopt_, job.filter + " " + std::to_string(ok) + "/" +
-                                       std::to_string(job.pkgs.size()) + freed);
+        case Job::Optimize: {
+            state("optimize");
+            // ART's own background job, now: recompiles with the latest
+            // profiles and drops code of removed apps, like it does daily
+            std::string out;
+            int rc = cmd({"package", "bg-dexopt-job"}, &out, 1800);
+            done(&lastOptimize_, "rc " + std::to_string(rc));
             break;
         }
     }
-}
-
-/*
- * Storage GC, like vold's idle maintenance: put f2fs in urgent GC so it
- * merges partly used segments into free ones, the main reason flash storage
- * (and so the whole device) gets slower over weeks. Runs until few dirty
- * segments are left, progress stops, the time is up, the idle window ends
- * (stop) or a game comes to the front.
- */
-void Engine::runGc() {
-    static const int pollMs = getenv("STRAND_GC_POLL_MS") ? atoi(getenv("STRAND_GC_POLL_MS")) : 5000;
-    std::vector<std::string> devs;
-    if (DIR* d = opendir(realPath("/sys/fs/f2fs").c_str())) {
-        while (auto* e = readdir(d)) {
-            std::string base = std::string("/sys/fs/f2fs/") + e->d_name;
-            std::string v;
-            if (e->d_name[0] != '.' && readLine(base + "/dirty_segments", &v) &&
-                readLine(base + "/gc_urgent", &v))
-                devs.push_back(base);
-        }
-        closedir(d);
-    }
-    if (devs.empty()) {
-        std::lock_guard<std::mutex> lock(m_);
-        lastGc_ = "no f2fs";
-        return;
-    }
-    auto dirty = [](const std::string& dev) {
-        std::string v;
-        return readLine(dev + "/dirty_segments", &v) ? atol(v.c_str()) : -1L;
-    };
-    std::string report;
-    for (auto& dev : devs) {
-        long start = dirty(dev);
-        if (start <= cfg_.gcTargetDirty) {
-            report += " " + dev.substr(13) + ":clean(" + std::to_string(start) + ")";
-            continue;
-        }
-        std::string orig;
-        readLine(dev + "/gc_urgent", &orig);
-        orig = trim(orig);
-        writeFile(dev + "/gc_urgent", "1");
-        int64_t t0 = nowMs(), lastProgress = t0;
-        long best = start, now = start;
-        const char* why = "time";
-        for (;;) {
-            {
-                std::lock_guard<std::mutex> lock(m_);
-                maintState_ = "gc " + dev.substr(13) + " " + std::to_string(now) + " dirty";
-                if (stopMaint_) { why = "stopped"; break; }
-                if (quietLocked()) { why = "game"; break; }
-            }
-            usleep(pollMs * 1000);
-            now = dirty(dev);
-            if (now < 0) { why = "gone"; break; }
-            if (now <= cfg_.gcTargetDirty) { why = "done"; break; }
-            if (now < best - 1) { best = now; lastProgress = nowMs(); }
-            if (nowMs() - lastProgress > 12LL * pollMs) { why = "no progress"; break; }
-            if (nowMs() - t0 > cfg_.gcMaxMin * 60000LL) break;
-        }
-        writeFile(dev + "/gc_urgent", orig.empty() ? "0" : orig);
-        report += " " + dev.substr(13) + ":" + std::to_string(start) + "->" + std::to_string(now) +
-                  "(" + why + ")";
-    }
-    std::lock_guard<std::mutex> lock(m_);
-    lastGc_ = "dirty" + report;
-    logi("gc%s", report.c_str());
 }
 
 std::string Engine::userProfile() {
@@ -602,10 +446,8 @@ std::string Engine::status() {
       << "pressure_events " << pressureEvents_ << "\n"
       << "kicks " << kicks_ << "\n"
       << "maint " << maintState_ << "\n"
-      << "last_trim " << lastTrim_ << "\n"
       << "last_clearcache " << lastClearCache_ << "\n"
-      << "last_dexopt " << lastDexopt_ << "\n"
-      << "last_gc " << lastGc_ << "\n"
+      << "last_optimize " << lastOptimize_ << "\n"
       << "quiet " << (quietLocked() ? 1 : 0) << "\n"
       << "gpu_heavy " << (gpuHeavy_ ? 1 : 0) << "\n"
       << "autogame " << (autoGame_ ? 1 : 0) << "\n"

@@ -49,9 +49,6 @@ chmod +x "$T/cmd"
 echo 0 >"$T/settings/global.low_power"; echo 0 >"$T/settings/global.zen_mode"
 echo 120.0 >"$T/settings/system.peak_refresh_rate"
 
-# f2fs for the GC job
-F=$R/sys/fs/f2fs/dm-5; mkdir -p "$F"; echo 9000 >"$F/dirty_segments"; echo 0 >"$F/gc_urgent"
-export STRAND_GC_POLL_MS=100
 export STRAND_ROOT=$R STRAND_CMD=$T/cmd STRAND_SOCKET=$T/sock
 export STRAND_CONFIG="$HERE/config/strand.conf $HERE/tests/device.conf"
 start() { "$HERE/daemon/strandd" 2>>"$T/strandd.log" & PID=$!; for _ in $(seq 50); do [ -S "$T/sock" ] && return; sleep 0.1; done; fail "no socket"; }
@@ -65,7 +62,7 @@ start
 settle
 [ "$(s dc.test_ns.flag)" = on ] || fail "base action"
 ctl status | grep -q '^low_storage 1$' || fail "low storage"
-sleep 0.5; grep -q 'package trim-caches' "$T/cmd.log" || fail "low storage cache clear"
+sleep 0.5; grep -q 'package trim-caches' "$T/cmd.log" && fail "caches cleared on its own"
 ctl profiles | grep -q '^battery Battery saver$' || fail profiles
 P=/sys/devices/system/cpu/cpufreq
 
@@ -84,16 +81,9 @@ ctl profile battery >/dev/null; settle
 [ "$(s global.low_power)" = 1 ] || fail "battery saver"
 [ "$(s system.peak_refresh_rate)" = 60.0 ] || fail "peak refresh"
 [ "$(cat $R/props/sys.strand.blur.lite)" = 1 ] || fail "blur lite"
-[ "$(s dc.device_idle.inactive_to)" = 600000 ] || fail "doze timing"
 [ -s "$R/data/misc/strand/journal" ] || fail "journal not created"
 grep -q '60.0' "$R/data/misc/strand/journal" || fail "journal"
-# Unplugged (the app reports it): battery saver is asked for again
-echo 0 >"$T/settings/global.low_power"
-ctl power plugged >/dev/null; sleep 1.5
-[ "$(s global.low_power)" = 0 ] || fail "battery saver asked while plugged"
-ctl power battery >/dev/null; sleep 1.5
-[ "$(s global.low_power)" = 1 ] || fail "battery saver not asked on battery"
-{ ctl power bogus || true; } | grep -q '^err usage' || fail "power usage"
+ctl power battery >/dev/null && fail "power command still accepted"
 
 # Crash while in battery: the new daemon undoes the old run, reapplies
 # battery (the saved profile), and leaving it restores the real originals.
@@ -105,7 +95,6 @@ ctl profile balanced >/dev/null; settle
 [ "$(s system.peak_refresh_rate)" = 120.0 ] || fail "peak not restored after crash"
 [ "$(v $P/policy7/scaling_max_freq)" = 2700000 ] || fail "cap not restored after crash"
 [ "$(cat $R/props/sys.strand.blur.lite)" = "" ] || fail "blur lite not restored"
-[ "$(s dc.device_idle.inactive_to)" = null ] || fail "doze timing not restored"
 
 # Per-app: gaming while com.game is on top, back to the user profile after
 ctl profile balanced >/dev/null
@@ -118,11 +107,10 @@ printf '%s\n%s\n' $SYS $GAME >"$R/dev/cpuset/top-app/cgroup.procs"
 mkdir -p "$R/proc/$GAME"; printf 'com.game\0' >"$R/proc/$GAME/cmdline"
 sleep 1.6
 ctl status | grep -q '^effective gaming$' || { ctl status; fail "per-app gaming"; }
-[ "$(s global.zen_mode)" = 1 ] || fail "dnd"
+[ "$(s global.zen_mode)" = 0 ] || fail "gaming touched dnd"
 : >"$R/dev/cpuset/top-app/cgroup.procs"
 sleep 1.6
 ctl status | grep -q '^effective balanced$' || fail "per-app revert"
-[ "$(s global.zen_mode)" = 0 ] || fail "dnd revert"
 kill $GAME $SYS
 
 # State survives a restart
@@ -139,10 +127,11 @@ printf 'some avg10=0.50 avg60=0.10 avg300=0.00 total=1234\nfull avg10=0.00 avg60
 ctl stats >"$T/stats"; grep -q "^gpu_freq_mhz 253$" "$T/stats" || { cat "$T/stats"; fail "stat div"; }
 ctl stats | grep -q '^psi_memory_some_avg10 0.50$' || fail "psi stats"
 ctl stats | grep -q '^cpu_policy4_max 2400000$' || fail "cpufreq stats"
-ctl dexopt speed com.a com.b >/dev/null; ctl clearcache >/dev/null; sleep 0.5
-grep -q 'package compile -m speed -f com.b' "$T/cmd.log" || fail dexopt
+ctl optimize >/dev/null; ctl clearcache >/dev/null; sleep 0.5
+grep -q 'package bg-dexopt-job' "$T/cmd.log" || fail optimize
 grep -q 'package trim-caches' "$T/cmd.log" || fail clearcache
-ctl dexopt bogus com.a >/dev/null && fail "bad filter accepted"
+ctl status | grep -q '^last_optimize rc 0$' || { ctl status; fail "optimize status"; }
+for c in gc trim "dexopt speed com.a"; do ctl $c >/dev/null && fail "$c still accepted"; done
 
 # Auto game mode: a known game in front gets the gaming profile and quiet mode
 ctl apps clear >/dev/null; ctl profile balanced >/dev/null
@@ -153,30 +142,12 @@ echo $RACER >"$R/dev/cpuset/top-app/cgroup.procs"
 sleep 1.6
 ctl status | grep -q '^effective gaming$' || { ctl status; fail "auto game profile"; }
 ctl status | grep -q '^quiet 1$' || fail "quiet with a game in front"
-# Maintenance waits while the game runs
-ctl gc >/dev/null; sleep 0.5
-ctl status | grep -q '^maint waiting' || { ctl status; fail "gc did not wait for the game"; }
-[ "$(cat $F/gc_urgent)" = 0 ] || fail "gc ran during a game"
 ctl autogame off >/dev/null; sleep 0.5
 ctl status | grep -q '^effective balanced$' || fail "autogame off"
 ctl autogame on >/dev/null
 
-# Game ends: GC runs until few dirty segments are left, then restores gc_urgent
-( until grep -q 1 "$F/gc_urgent"; do sleep 0.05; done
-  for d in 7000 5000 3000 1000 400; do sleep 0.3; echo $d >"$F/dirty_segments"; done ) &
 : >"$R/dev/cpuset/top-app/cgroup.procs"
 kill $RACER
-for _ in $(seq 100); do ctl status | grep -q '^last_gc dirty' && break; sleep 0.2; done
-ctl status | grep -q 'last_gc dirty dm-5:9000->400(done)' || { ctl status; fail "gc"; }
-[ "$(cat $F/gc_urgent)" = 0 ] || fail "gc_urgent not restored"
-# The idle window ends: stop interrupts a GC that is making no progress
-echo 8000 >"$F/dirty_segments"
-ctl gc >/dev/null; sleep 0.4
-[ "$(cat $F/gc_urgent)" = 1 ] || fail "gc did not start"
-ctl stop >/dev/null
-for _ in $(seq 30); do grep -q 0 "$F/gc_urgent" && break; sleep 0.1; done
-ctl status | grep -q 'last_gc dirty dm-5:8000->8000(stopped)' || { ctl status; fail "stop"; }
-[ "$(cat $F/gc_urgent)" = 0 ] || fail "gc_urgent not restored after stop"
 ctl games clear >/dev/null
 
 # Hot device: hot overlay and quiet; back when it cools

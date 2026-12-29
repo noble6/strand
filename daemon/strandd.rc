@@ -2,5 +2,5 @@ service strandd /apex/org.strand.core/bin/strandd
     class main
     user root
     group root system readproc
-    capabilities SYS_ADMIN SYS_RESOURCE
+    capabilities SYS_RESOURCE
     socket strandd stream 0666 system system

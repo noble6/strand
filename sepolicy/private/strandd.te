@@ -4,11 +4,12 @@ init_daemon_domain(strandd)
 type strandd_socket, file_type, coredomain_socket, mlstrustedobject;
 type strandd_data_file, file_type, data_file_type, core_data_file_type;
 
-# Runs as root with only these: FITRIM, PSI triggers. System-owned sysfs
+# Runs as root with only sys_resource (PSI triggers). System-owned sysfs
 # nodes are writable through group system (no dac_override: Android forbids it).
-allow strandd self:global_capability_class_set { sys_admin sys_resource };
+allow strandd self:global_capability_class_set sys_resource;
 
-# Core domains may not touch unlabelled /proc files: compact_memory gets a type
+# Core domains may not touch unlabelled /proc files: compact_memory gets a
+# type, for devices that add a [pressure] kick
 type proc_strand_vm, fs_type, proc_type;
 allow strandd proc_strand_vm:file rw_file_perms;
 
@@ -43,16 +44,11 @@ dontaudit strandd system_server:dir search;
 allow strandd strandd_data_file:dir rw_dir_perms;
 allow strandd strandd_data_file:file create_file_perms;
 
-# Storage GC (gc_urgent) in idle windows, like vold's idle maintenance
-allow strandd sysfs_fs_f2fs:dir r_dir_perms;
-allow strandd sysfs_fs_f2fs:file rw_file_perms;
-
-# fstrim /data
-allow strandd system_data_root_file:dir { r_dir_perms ioctl };
-allowxperm strandd system_data_root_file:dir ioctl FITRIM;
+# Free space on /data (statvfs) for the low storage warning
+allow strandd system_data_root_file:dir search;
 allow strandd labeledfs:filesystem getattr;
 
-# Settings, battery saver, DND, dexopt and cache trimming go through `cmd`,
+# Settings, battery saver, DND, ART's dexopt job and cache trimming go through `cmd`,
 # which runs in this domain.
 allow strandd system_file:file rx_file_perms;
 binder_use(strandd)

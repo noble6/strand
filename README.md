@@ -31,30 +31,40 @@ that declares it (`(type new_objects) (typeattribute new_objects)`).
 
 ## strandd
 
-Holds the profile, follows the foreground app for per-app profiles, reacts to
-memory pressure, and runs maintenance jobs. Every change it makes is
-journaled in `/data/misc/strand/journal` and undone when the profile is left,
-when the daemon restarts after a crash, or (for settings) after a reboot.
-The chosen profile and per-app list are kept in `/data/misc/strand/state`.
+Holds the profile and follows the foreground app for per-app profiles. Every
+change it makes is journaled in `/data/misc/strand/journal` and undone when
+the profile is left, when the daemon restarts after a crash, or (for
+settings) after a reboot. The chosen profile and per-app list are kept in
+`/data/misc/strand/state`.
 
-### Staying fast over months
+### Working with Android, not around it
 
-- Storage GC: daily while idle, the app asks strandd to put f2fs in urgent GC
-  (the same mechanism vold's idle maintenance uses) until few dirty segments
-  are left. Weekly while idle and charging: fstrim, GC, and recompiling the
-  most used apps with their latest profiles. The job holds the idle window
-  and strandd stops the moment Android ends it, so it never competes with use.
+Strand switches Android's own controls (power HAL modes, battery saver) and
+leaves alone what Android already manages, so nothing fights the system or
+gets undone behind your back:
+
+- Storage trim and f2fs GC are vold's idle maintenance. `[base]` turns on
+  Smart Idle Maintenance (vold paces GC from the write rate and flash wear;
+  built in since Android 13, off by default). The app can start vold's run
+  now.
+- App compilation is ART's background dexopt. The app can run ART's job now
+  (`optimize`) instead of forcing its own compiler filters, which ART would
+  replace on its next run anyway.
+- App caches: PackageManager frees them when storage runs low. Clearing all
+  of them stays a manual button.
+- Memory is the kernel's and lmkd's: strandd only counts PSI pressure for
+  the stats, unless a device adds `[pressure]` actions.
+- Doze, Do Not Disturb and the refresh rate stay with the system and the
+  user. Battery saver already caps the refresh rate at 60 Hz.
+
+Other behaviour:
+
 - Games: the app sends the installed games. One in front gets the gaming
-  profile (auto game mode) and a quiet system; so does any app that keeps the
-  GPU above `gpu_busy_pct` for `gpu_busy_s`. Quiet means no compaction kicks
-  and no maintenance until it ends.
-- Battery profile: Doze about 10 minutes after the screen goes off.
-- `[base]` turns on Android's Smart Idle Maintenance (vold paces f2fs GC from
-  the write rate and flash wear; built in since Android 13, off by default).
-- Nearly full storage is slow storage: under `low_storage_pct` free, strandd
-  clears app caches (once a day, never during a game) and the app warns.
-- Hot device (thermal status `hot_status` or worse): the `[hot]` actions apply
-  (lighter blur) and the system is quiet until it cools.
+  profile (auto game mode); so does any app that keeps the GPU above
+  `gpu_busy_pct` for `gpu_busy_s`.
+- Hot device (thermal status `hot_status` or worse): the `[hot]` actions
+  apply (lighter blur) until it cools.
+- Under `low_storage_pct` free space the app warns.
 
 ### Config
 
@@ -64,7 +74,6 @@ sections. See `config/strand.conf` for every action.
     [profile performance]
     fixedperf on                      # power HAL FIXED_PERFORMANCE
     write /sys/devices/system/cpu/cpufreq/policy4/scaling_min_freq @pct:50
-    setting system min_refresh_rate 120.0
 
 `@max`, `@min` and `@pct:N` pick a step from the frequency table next to the
 node, so one config fits every bin of a chip. On devices whose power HAL owns
@@ -81,14 +90,12 @@ Init socket `/dev/socket/strandd`, one command per line. The reply is
 | `ping`, `status`, `stats`, `profiles` | state and counters |
 | `profile [NAME]` | get or set the profile |
 | `app PKG PROFILE\|none`, `apps [clear]` | per-app profiles |
-| `trim` | FITRIM on `[trim]` paths |
-| `gc`, `stop` | f2fs GC until clean; `stop` ends maintenance (idle window over) |
+| `stop` | drop queued jobs |
 | `games clear`, `games add PKG...`, `autogame on\|off` | game list and auto game mode |
 | `thermal STATUS` | PowerManager thermal status (the app sends it) |
-| `power battery\|plugged` | plug state (the app sends it) |
 | `version` | daemon protocol version |
 | `clearcache` | `pm trim-caches` for every app |
-| `dexopt FILTER PKG...` | `pm compile -m FILTER -f` (speed-profile, speed, verify, everything) |
+| `optimize` | ART's background dexopt job (`pm bg-dexopt-job`) |
 
     adb shell /apex/org.strand.core/bin/strandctl status
 

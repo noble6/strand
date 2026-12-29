@@ -153,20 +153,12 @@ std::string handle(Engine& engine, const std::string& line) {
         return "ok\n" + engine.apps();
     }
     if (c == "version") return std::string("ok ") + kVersion + "\n";
-    if (c == "trim") return engine.queueTrim() ? "ok queued\n" : "err busy\n";
     if (c == "thermal") {
         if (w.size() != 2 || w[1].find_first_not_of("0123456789") != std::string::npos)
             return "err usage: thermal STATUS\n";
         engine.setThermal(atoi(w[1].c_str()));
         return "ok\n";
     }
-    if (c == "power") {
-        if (w.size() != 2 || (w[1] != "battery" && w[1] != "plugged"))
-            return "err usage: power battery|plugged\n";
-        engine.setOnBattery(w[1] == "battery");
-        return "ok\n";
-    }
-    if (c == "gc") return engine.queueGc() ? "ok queued\n" : "err busy\n";
     if (c == "stop") {
         engine.stopMaintenance();
         return "ok\n";
@@ -192,20 +184,7 @@ std::string handle(Engine& engine, const std::string& line) {
         return "ok\n";
     }
     if (c == "clearcache") return engine.queueClearCache() ? "ok queued\n" : "err busy\n";
-    if (c == "dexopt") {
-        // dexopt FILTER PKG...
-        static const char* filters[] = {"speed-profile", "speed", "verify", "everything"};
-        if (w.size() < 3) return "err usage: dexopt FILTER PKG...\n";
-        bool okFilter = false;
-        for (auto f : filters) okFilter |= w[1] == f;
-        if (!okFilter) return "err bad filter\n";
-        std::vector<std::string> pkgs;
-        for (size_t i = 2; i < w.size(); i++) {
-            if (!validName(w[i])) return "err bad package " + w[i] + "\n";
-            pkgs.push_back(w[i]);
-        }
-        return engine.queueDexopt(w[1], pkgs) ? "ok queued\n" : "err busy\n";
-    }
+    if (c == "optimize") return engine.queueOptimize() ? "ok queued\n" : "err busy\n";
     return "err unknown command\n";
 }
 

@@ -96,8 +96,7 @@ bool Config::load(const std::vector<std::string>& files, std::string* err) {
                 if (key == "gpu_busy_path") gpuBusyPath = val;
                 else if (key == "gpu_busy_pct") gpuBusyPct = atoi(val.c_str());
                 else if (key == "gpu_busy_s") gpuBusySec = atoi(val.c_str());
-                else if (key == "gc_target_dirty") gcTargetDirty = atoi(val.c_str());
-                else if (key == "gc_max_min") gcMaxMin = atoi(val.c_str());
+                else if (key == "gc_target_dirty" || key == "gc_max_min") continue;  // old files
                 else if (key == "hot_status") hotStatus = atoi(val.c_str());
                 else if (key == "low_storage_pct") lowStoragePct = atoi(val.c_str());
                 else return fail("unknown key " + key);
@@ -132,15 +131,13 @@ bool Config::load(const std::vector<std::string>& files, std::string* err) {
                 if (s.div <= 0) s.div = 1;
                 stats.push_back(s);
             } else if (section == "trim") {
-                if (w[0] != "path" || w.size() != 2) return fail("path DIR");
-                trimPaths.push_back(w[1]);
+                continue;  // old files: vold trims /data itself
             } else {
                 return fail("line outside a section");
             }
         }
     }
     if (!find("balanced")) profiles.insert(profiles.begin(), {"balanced", "Balanced", {}});
-    if (trimPaths.empty()) trimPaths.push_back("/data");
     return true;
 }
 

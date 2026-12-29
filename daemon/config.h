@@ -42,20 +42,15 @@ struct Config {
     // Applied while the device is hot (thermal status >= hotStatus)
     std::vector<Action> hot;
     int hotStatus = 3;          // PowerManager THERMAL_STATUS_SEVERE
-    // Below this much free space on /data, clear app caches (once a day)
+    // Below this much free space on /data the app warns (Android frees caches itself)
     int lowStoragePct = 10;
 
     std::vector<Stat> stats;
-    std::vector<std::string> trimPaths;
 
     // [adaptive]: stay out of the way of games and heavy GPU work
     std::string gpuBusyPath;   // a "NN %" or "NN" load file; empty = no GPU check
     int gpuBusyPct = 85;       // this load ...
     int gpuBusySec = 5;        // ... for this long counts as heavy
-    // Storage GC (f2fs) in idle windows: stop below this many dirty
-    // segments, or after gcMaxMin minutes.
-    int gcTargetDirty = 500;
-    int gcMaxMin = 10;
 
     // Later files add to (and override labels from) earlier ones.
     bool load(const std::vector<std::string>& files, std::string* err);

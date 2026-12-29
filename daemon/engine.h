@@ -27,17 +27,16 @@ class Engine {
     void onTopApp(const std::string& pkg);
     void onPressureEvent();
     void setThermal(int status);  // PowerManager thermal status, from the app
-    void setOnBattery(bool on);   // plug state, from the app (no battery sysfs for us)
     void tick();  // once a second: pressure calm-down
     bool wantsTopApp();
     bool interesting(const std::string& pkg);  // has an app profile, or is a game
 
-    // Maintenance, run one at a time on their own thread
-    bool queueTrim();
-    bool queueClearCache();
-    bool queueDexopt(const std::string& filter, const std::vector<std::string>& pkgs);
-    bool queueGc();
-    void stopMaintenance();  // the idle window ended: finish the current step, drop the rest
+    // On request from the app, one at a time on their own thread. Both are
+    // Android's own jobs run now (storage trim and GC is vold's idle
+    // maintenance, which the app starts itself).
+    bool queueClearCache();  // PackageManager trim-caches
+    bool queueOptimize();    // ART's background dexopt job
+    void stopMaintenance();
 
     // Games: the app sends the installed games; one in front means quiet,
     // and with auto game on, the gaming profile.
@@ -53,15 +52,12 @@ class Engine {
 
   private:
     struct Job {
-        enum { Trim, ClearCache, Dexopt, Gc } kind;
-        std::string filter;
-        std::vector<std::string> pkgs;
+        enum { ClearCache, Optimize } kind;
     };
 
     void applyLoop();
     void maintLoop();
     void runJob(const Job& job);
-    void runGc();
     bool waitWhileQuiet();  // maintenance pauses while quiet; false if stopped
     bool quietLocked();
     void saveJournal();
@@ -81,8 +77,6 @@ class Engine {
     std::string topApp_;
     bool pressureWanted_ = false;
     bool kickPending_ = false;
-    bool onBattery_ = false;       // as last acted on by tick()
-    bool batteryReported_ = false; // as the app last reported it
     uint64_t cpuPrevBusy_ = 0, cpuPrevTotal_ = 0;
     std::set<std::string> games_;
     bool autoGame_ = true;
@@ -98,15 +92,14 @@ class Engine {
     bool hotApplied_ = false;
     bool lowStorage_ = false;
     int dataFreePct_ = -1;
-    int64_t lastStorageCheckMs_ = 0, lastAutoClearMs_ = 0;
+    int64_t lastStorageCheckMs_ = 0;
 
     int64_t lastPressureMs_ = 0, lastKickMs_ = 0;
     unsigned long pressureEvents_ = 0, kicks_ = 0;
 
     std::deque<Job> jobs_;
     std::string maintState_ = "idle";
-    std::string lastTrim_ = "never", lastClearCache_ = "never", lastDexopt_ = "never",
-                lastGc_ = "never";
+    std::string lastClearCache_ = "never", lastOptimize_ = "never";
 
     std::thread applyThread_, maintThread_;
 };
