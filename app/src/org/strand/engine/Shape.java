@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable;
  * pressed and selected states with springs (Material 3 Expressive shape
  * morphing). Put it in a RippleDrawable or use it as a background directly.
  */
+// The methods name this class in full: inside a GradientDrawable subclass a
+// bare "Shape" means the platform's hidden GradientDrawable.Shape annotation.
 public final class Shape extends GradientDrawable {
     private final float[] mRest = new float[4];
     private float[] mSelectedRadii, mPressedRadii;
@@ -33,13 +35,13 @@ public final class Shape extends GradientDrawable {
     }
 
     /** Corner radius while pressed (all corners). */
-    public Shape pressed(float radius) {
+    public org.strand.engine.Shape pressed(float radius) {
         mPressedRadii = new float[] {radius, radius, radius, radius};
         return this;
     }
 
     /** Color and corner radius while selected (or checked/activated). */
-    public Shape selected(int color, float radius) {
+    public org.strand.engine.Shape selected(int color, float radius) {
         mSelectedColor = color;
         mSelectedRadii = new float[] {radius, radius, radius, radius};
         return this;
