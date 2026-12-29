@@ -8,8 +8,6 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REBOOT" />
@@ -41,29 +39,6 @@
         <activity android:name=".HealthActivity" android:exported="false" />
         <activity android:name=".NerdActivity" android:exported="false" />
         <activity android:name=".UpdateActivity" android:exported="false" />
-        <activity
-            android:name=".resona.ResonaActivity"
-            android:exported="true"
-            android:label="Resona">
-            <intent-filter>
-                <action android:name="android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.CATEGORY_CONTENT_MUSIC" />
-            </intent-filter>
-        </activity>
-
-        <service
-            android:name=".resona.ResonaTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_resona"
-            android:label="Resona"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
-        </service>
-
         <service
             android:name=".ProfileTileService"
             android:exported="true"

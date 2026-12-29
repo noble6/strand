@@ -9,14 +9,12 @@ import android.content.IntentFilter;
 import android.os.BatteryManager;
 import android.os.PowerManager;
 
-import org.strand.engine.resona.ResonaController;
 
-/** The persistent process: keeps Resona on the output mix from boot. */
+/** The persistent process: game detection, maintenance, thermal and plug state for strandd. */
 public class StrandApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-        ResonaController.get(this).start();
         Games.start(this);
         MaintenanceJobService.ensureScheduled(this);
         // A hot device throttles; strandd goes quiet and lighter while it is
