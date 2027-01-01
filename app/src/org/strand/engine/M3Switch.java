@@ -30,6 +30,9 @@ public final class M3Switch extends CompoundButton {
         mDp = c.getResources().getDisplayMetrics().density;
         setButtonDrawable(null);
         setBackground(null);
+        // Made without a style, a CompoundButton is not clickable: taps did nothing
+        setClickable(true);
+        setFocusable(true);
         mCheck.setStyle(Paint.Style.STROKE);
         mCheck.setStrokeCap(Paint.Cap.ROUND);
         mCheck.setStrokeJoin(Paint.Join.ROUND);
